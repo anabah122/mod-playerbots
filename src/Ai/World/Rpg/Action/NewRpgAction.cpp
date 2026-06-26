@@ -24,6 +24,7 @@
 #include "SharedDefines.h"
 #include "Timer.h"
 #include "TravelMgr.h"
+#include "LuaEngine.h"
 
 bool TellRpgStatusAction::Execute(Event event)
 {
@@ -225,6 +226,11 @@ bool NewRpgWanderNpcAction::Execute(Event /*event*/)
             data.lastReach = getMSTime();
             if (bot->CanInteractWithQuestGiver(object))
                 InteractWithNpcOrGameObjectForQuest(data.npcOrGo);
+
+            // ALE hook
+            if (Unit* npcUnit = object->ToUnit())
+                sALE->OnPlayerbotRpgAction(bot, getName(), npcUnit);
+
             return true;
         }
 

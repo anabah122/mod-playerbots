@@ -7,11 +7,15 @@
 
 #include "Action.h"
 #include "Event.h"
+#include "GenericSpellActions.h"
 #include "PerfMonitor.h"
 #include "Playerbots.h"
 #include "Queue.h"
 #include "Strategy.h"
 #include "Timer.h"
+#include "Value.h"
+
+#include "LuaEngine.h"
 
 Engine::Engine(PlayerbotAI* botAI, AiObjectContext* factory) : PlayerbotAIAware(botAI), aiObjectContext(factory)
 {
@@ -571,6 +575,44 @@ bool Engine::ListenAndExecute(Action* action, Event event)
         LOG_ERROR("playerbots", "Action is nullptr");
 
         return actionExecuted;
+    }
+
+    // ALE hook
+    Player* bot = botAI->GetBot();
+    if (bot)
+    {
+        Unit* target = action->GetTarget();
+        uint32 threatType = static_cast<uint32>(action->getThreatType());
+        uint32 state = botAI->GetState();
+        const std::string& actionName = action->getName();
+        const std::string& targetName = action->GetTargetName();
+        float relevance = action->getRelevance();
+        const std::string& trigger = event.GetSource();
+
+        // General action hook
+        if (sALE->OnPlayerbotAction(bot, state, actionName, target, threatType, targetName, relevance, trigger))
+        {
+            return true;
+        }
+
+        // Combat cast hook: only actions that actually drive CastSpellAction (botAI->CastSpell).
+        // Excludes movement (e.g. CombatFormationMoveAction), AttackAction/MeleeAction, etc.
+        // CastShootAction is excluded — ranged "shoot" is treated like auto-attack for this hook.
+        if (state == BOT_STATE_COMBAT)
+        {
+            CastSpellAction* castSpell = dynamic_cast<CastSpellAction*>(action);
+            if (castSpell && !dynamic_cast<CastShootAction*>(castSpell))
+            {
+                uint32 spellId = 0;
+                if (Value<uint32>* spellIdVal =
+                        botAI->GetAiObjectContext()->GetValue<uint32>("spell id", castSpell->getSpell()))
+                    spellId = spellIdVal->Get();
+
+                if (sALE->OnPlayerbotCombatCastAction(bot, state, target, threatType, relevance,
+                                                      trigger, spellId))
+                    return true;
+            }
+        }
     }
 
     if (actionExecutionListeners.Before(action, event))
